@@ -156,16 +156,38 @@ def FindMotif(Seq, Motif):
 		return -1
 	return n
 
+# hmmalign discards '*' (stop codon) characters, so motifs can only be
+#   found in a '*'-stripped copy of the input sequence. StripSeq is that
+#   copy and StripToInput maps its offsets back to the input sequence.
+def StripStops(InputSeq):
+	StripSeq = ""
+	StripToInput = []
+	for i in range(len(InputSeq)):
+		c = InputSeq[i]
+		if c == "*":
+			continue
+		StripToInput.append(i)
+		StripSeq += c
+	return StripSeq, StripToInput
+
+# Offset in the stripped sequence to offset in the input sequence.
+#   FindMotif sentinels (0 = not applicable, -1 = not found or ambiguous)
+#   pass through unchanged.
+def ToInputPos(StripToInput, Pos):
+	if Pos <= 0:
+		return Pos
+	return StripToInput[Pos]
+
 def GetTrimSeq(Seq, PosA, PosB, PosC):
 	if PosA > 0 and PosC > 0:
 		Lo = PosA - 149
 		Hi = PosC + 150
 	elif PosC > 0:
-		Lo = PosC = 200
+		Lo = PosC - 200
 		Hi = PosC + 150
 	elif PosB > 0:
 		Lo = PosB - 150
-		Hi = PosC - 150
+		Hi = PosB + 150
 	elif PosA > 0:
 		Lo = PosA - 149
 		Hi = PosA + 200
@@ -183,11 +205,13 @@ def OnChunkSeq(Label, Seq):
 	SeqA, SeqB, SeqC = polhummer.GetMotifs(Seq)
 	if SeqA == "" and SeqB == "" and SeqC == "":
 		return
-	FullSeq = ""
-	for c in Seq:
-		if c == "-" or c == ".":
-			continue
-		FullSeq += c.upper()
+	# Motifs are located in a '*'-stripped copy of the input sequence,
+	# because hmmalign discards '*' and therefore never reports a motif
+	# containing one. Trimming also uses the stripped copy. Only the fev
+	# positions are mapped back to input coordinates, which is what
+	# callers need in order to locate a motif in their own sequence.
+	InputSeq = SeqDict[Label].upper()
+	FullSeq, StripToInput = StripStops(InputSeq)
 	E = LabelToE[Label]
 	FullPosA = FindMotif(FullSeq, SeqA)
 	FullPosB = FindMotif(FullSeq, SeqB)
@@ -216,13 +240,13 @@ def OnChunkSeq(Label, Seq):
 	FevRec += "\tmotif_hmm_evalue=%.3g" % (E)
 	if FullPosA >= 0:
 		FevRec += "\tmotif_hmm_seqA=%s" % (SeqA)
-		FevRec += "\tmotif_hmm_posA=%d" % (FullPosA+1)
+		FevRec += "\tmotif_hmm_posA=%d" % (ToInputPos(StripToInput, FullPosA)+1)
 	if FullPosB >= 0:
 		FevRec += "\tmotif_hmm_seqB=%s" % (SeqB)
-		FevRec += "\tmotif_hmm_posB=%d" % (FullPosB+1)
+		FevRec += "\tmotif_hmm_posB=%d" % (ToInputPos(StripToInput, FullPosB)+1)
 	if FullPosC >= 0:
 		FevRec += "\tmotif_hmm_seqC=%s" % (SeqC)
-		FevRec += "\tmotif_hmm_posC=%d" % (FullPosC+1)
+		FevRec += "\tmotif_hmm_posC=%d" % (ToInputPos(StripToInput, FullPosC)+1)
 	if not fFev is None:
 		fFev.write(FevRec + "\n")
 
